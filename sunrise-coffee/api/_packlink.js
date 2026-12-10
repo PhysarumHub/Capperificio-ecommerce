@@ -19,7 +19,7 @@
 //    PACKLINK_SENDER_CITY      default: Racale
 //    PACKLINK_SENDER_STATE     default: LE
 //    PACKLINK_SENDER_STREET    default: Via Montesanto, 64
-//    PACKLINK_SENDER_NAME      default: Riccardo (+ _SURNAME Caro, _COMPANY Farm & Tech srls)
+//    PACKLINK_SENDER_NAME      default: Capperificio Caro (+ _COMPANY Farm & Tech srls)
 //    PACKLINK_SENDER_EMAIL     default: info@capperificiocaro.com
 //    PACKLINK_SENDER_PHONE     default: 3792342642
 //    PACKLINK_CONTENT          default: Capperi artigianali di Racale
@@ -37,8 +37,8 @@ const API_KEY = process.env.PACKLINK_API_KEY || '';
 // surname): i nomi "street"/"zip" vengono scartati in silenzio e la bozza
 // arriva senza indirizzo.
 const SENDER = {
-  name:      process.env.PACKLINK_SENDER_NAME    || 'Riccardo',
-  surname:   process.env.PACKLINK_SENDER_SURNAME || 'Caro',
+  name:      process.env.PACKLINK_SENDER_NAME    || 'Capperificio Caro',
+  surname:   process.env.PACKLINK_SENDER_SURNAME || '',
   company:   process.env.PACKLINK_SENDER_COMPANY || 'Farm & Tech srls',
   street1:   process.env.PACKLINK_SENDER_STREET  || 'Via Montesanto, 64',
   zip_code:  process.env.PACKLINK_SENDER_ZIP     || '73055',
