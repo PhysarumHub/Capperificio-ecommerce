@@ -309,7 +309,7 @@ export async function fetchOrderDetails(orderId) {
           deliveries: {
             associations: {
               shippingOrderAddress: {
-                associations: { country: {} },
+                associations: { country: {}, countryState: {} },
               },
             },
           },

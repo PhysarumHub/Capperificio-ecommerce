@@ -18,10 +18,10 @@
 //    PACKLINK_SENDER_COUNTRY   default: IT
 //    PACKLINK_SENDER_CITY      default: Racale
 //    PACKLINK_SENDER_STATE     default: LE
-//    PACKLINK_SENDER_STREET    default: da configurare
-//    PACKLINK_SENDER_NAME      default: Capperificio di Racale
-//    PACKLINK_SENDER_EMAIL     default: info@capperificiocaro.it
-//    PACKLINK_SENDER_PHONE     default: da configurare
+//    PACKLINK_SENDER_STREET    default: Via Montesanto, 64
+//    PACKLINK_SENDER_NAME      default: Riccardo (+ _SURNAME Caro, _COMPANY Farm & Tech srls)
+//    PACKLINK_SENDER_EMAIL     default: info@capperificiocaro.com
+//    PACKLINK_SENDER_PHONE     default: 3792342642
 //    PACKLINK_CONTENT          default: Capperi artigianali di Racale
 //    PACKLINK_PKG_WEIGHT_KG    default: 1.5   (peso medio pacco capperi)
 //    PACKLINK_PKG_WIDTH_CM     default: 22
@@ -33,16 +33,20 @@ const PACKLINK_API = 'https://api.packlink.com/v1';
 
 const API_KEY = process.env.PACKLINK_API_KEY || '';
 
+// Campi nel formato che Packlink PRO accetta davvero (street1, zip_code,
+// surname): i nomi "street"/"zip" vengono scartati in silenzio e la bozza
+// arriva senza indirizzo.
 const SENDER = {
-  zip:     process.env.PACKLINK_SENDER_ZIP     || '73055',
-  country: process.env.PACKLINK_SENDER_COUNTRY || 'IT',
-  city:    process.env.PACKLINK_SENDER_CITY    || 'Racale',
-  state:   process.env.PACKLINK_SENDER_STATE   || 'LE',
-  street:  process.env.PACKLINK_SENDER_STREET  || 'Via Montesanto 64',
-  name:    process.env.PACKLINK_SENDER_NAME    || 'Capperificio di Racale',
-  company: process.env.PACKLINK_SENDER_NAME    || 'Capperificio di Racale',
-  email:   process.env.PACKLINK_SENDER_EMAIL   || 'info@capperificiocaro.it',
-  phone:   process.env.PACKLINK_SENDER_PHONE   || '+390000000000',
+  name:      process.env.PACKLINK_SENDER_NAME    || 'Riccardo',
+  surname:   process.env.PACKLINK_SENDER_SURNAME || 'Caro',
+  company:   process.env.PACKLINK_SENDER_COMPANY || 'Farm & Tech srls',
+  street1:   process.env.PACKLINK_SENDER_STREET  || 'Via Montesanto, 64',
+  zip_code:  process.env.PACKLINK_SENDER_ZIP     || '73055',
+  city:      process.env.PACKLINK_SENDER_CITY    || 'Racale',
+  state:     process.env.PACKLINK_SENDER_STATE   || 'LE',
+  country:   process.env.PACKLINK_SENDER_COUNTRY || 'IT',
+  phone:     process.env.PACKLINK_SENDER_PHONE   || '3792342642',
+  email:     process.env.PACKLINK_SENDER_EMAIL   || 'info@capperificiocaro.com',
 };
 
 const DEFAULT_PACKAGE = {
@@ -77,6 +81,15 @@ async function plFetch(path, { method = 'GET', body } = {}) {
     throw err;
   }
   return data;
+}
+
+const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+
+// "BOSA (OR)" → { city: "BOSA", province: "OR" }
+export function splitCityProvince(raw) {
+  const v = clean(raw);
+  const m = v.match(/^(.*?)\s*\(\s*([A-Za-z]{2})\s*\)$/);
+  return m ? { city: m[1], province: m[2].toUpperCase() } : { city: v, province: '' };
 }
 
 function estimateWeight(lineItems = []) {
@@ -117,39 +130,46 @@ export async function createShipmentForOrder(order) {
     return null;
   }
 
-  const customer  = order.orderCustomer || {};
-  const firstName = delivery.firstName || customer.firstName || '';
-  const lastName  = delivery.lastName  || customer.lastName  || '';
-  const weight    = estimateWeight(order.lineItems);
+  const customer = order.orderCustomer || {};
+  const weight   = estimateWeight(order.lineItems);
+  const { city, province } = splitCityProvince(delivery.city);
+  // Provincia: prima quella scelta nel checkout (countryState "IT-OR"), poi
+  // quella scritta dal cliente tra parentesi nella città ("BOSA (OR)").
+  const state = (delivery.countryState?.shortCode || '').split('-').pop() || province;
 
   const body = {
     from: SENDER,
     to: {
-      zip:     toZip,
-      country: toCountry,
-      city:    delivery.city || '',
-      street:  [delivery.street, delivery.additionalAddressLine2].filter(Boolean).join(', '),
-      name:    `${firstName} ${lastName}`.trim() || 'Cliente',
-      company: delivery.company || '',
-      phone:   delivery.phoneNumber || customer.phone || SENDER.phone,
-      email:   customer.email || SENDER.email,
+      name:     (delivery.firstName || customer.firstName || '').trim() || 'Cliente',
+      surname:  (delivery.lastName  || customer.lastName  || '').trim(),
+      company:  delivery.company || '',
+      street1:  clean(delivery.street),
+      street2:  clean([delivery.additionalAddressLine1, delivery.additionalAddressLine2].filter(Boolean).join(', ')),
+      zip_code: toZip,
+      city,
+      state,
+      country:  toCountry,
+      phone:    clean(delivery.phoneNumber || customer.phone || ''),
+      email:    customer.email || '',
     },
-    // Packlink PRO accetta "parcels" come alias di "packages"
-    parcels: [{
+    packages: [{
       weight,
       width:  DEFAULT_PACKAGE.width,
       height: DEFAULT_PACKAGE.height,
       length: DEFAULT_PACKAGE.length,
     }],
-    reference:    order.orderNumber || order.id,
+    shipment_custom_reference: String(order.orderNumber || order.id),
     content:      process.env.PACKLINK_CONTENT || 'Capperi artigianali di Racale',
-    contentvalue: order.price?.totalPrice || 0,
+    contentvalue: order.price?.totalPrice || order.amountTotal || 0,
     insurance:    { requested: false },
   };
 
+  const missing = ['street1', 'zip_code', 'city', 'phone', 'email'].filter(k => !body.to[k]);
+  if (missing.length) console.warn(`Packlink: ordine ${order.orderNumber}, destinatario senza ${missing.join(', ')}`);
+
   try {
     const result = await plFetch('/shipments', { method: 'POST', body });
-    const ref = result?.reference;
+    const ref = result?.reference || result?.packlink_reference;
     console.log(`Packlink ✓ draft creato: ${ref} — ordine ${order.orderNumber} (${toCountry} ${toZip}, ${weight}kg)`);
     console.log(`  → Seleziona corriere su: https://pro.packlink.com/shipment/${ref}`);
     return ref || null;
